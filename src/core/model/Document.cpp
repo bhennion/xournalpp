@@ -1,10 +1,7 @@
 #include "Document.h"
 
-#include <codecvt>  // for codecvt_utf8_utf16
 #include <cstddef>
-#include <ctime>  // for size_t, localtime, strf...
 #include <iomanip>
-#include <locale>
 #include <memory>
 #include <sstream>
 #include <string>  // for string
@@ -12,6 +9,7 @@
 #include <utility>  // for move, pair
 
 #include <glib-object.h>  // for g_object_unref, G_TYPE_...
+#include <glib.h>         // for g_date_time_format
 
 #include "model/DocumentChangeType.h"         // for DOCUMENT_CHANGE_CLEARED
 #include "model/DocumentHandler.h"            // for DocumentHandler
@@ -147,7 +145,6 @@ static std::u8string preprocessFormatString(std::u8string formatStr) {
 
 auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultSaveName,
                                   std::u8string_view defaultPdfName) const -> fs::path {
-    constexpr static std::wstring_view forbiddenChars = {L"\\/:*?\"<>|"};
     std::u8string wildcardString;
     if (type != Document::PDF) {
         if (!filepath.empty()) {
@@ -171,23 +168,23 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
 
     auto format_str = preprocessFormatString(wildcardString.empty() ? defaultSaveName.data() : wildcardString);
 
-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
-    auto format = converter.from_bytes(char_cast(format_str).data());
+    // The C++ put_time or similar formatting functions sometimes throw on Windows, in some locale configurations
+    // We use the simpler glib g_date_time_format() which works and always returns a UTF-8 string.
+    GDateTime* now = g_date_time_new_now_local();
+    auto* formatted = g_date_time_format(now, char_cast(format_str.c_str()));
+    g_date_time_unref(now);
 
-    // Todo (cpp20): use <format>
-    std::wostringstream ss;
-    time_t curtime = time(nullptr);
-    ss << std::put_time(localtime(&curtime), format.c_str());
-    auto filename = ss.str();
     // Todo (cpp20): use <ranges>
-    for (auto& c: filename) {
+    constexpr static std::string_view forbiddenChars = {"\\/:*?\"<>|"};
+    for (auto* i = formatted; *i != '\0'; i++) {
+        auto& c = *i;
         if ((c < 32 && c > 0) || c == 127 || forbiddenChars.find(c) != std::string::npos) {
             c = '_';
         }
     }
 
-    auto fn2 = converter.to_bytes(filename);
-    auto p = fs::path(xoj::util::utf8(fn2));
+    auto p = fs::path(xoj::util::utf8(formatted));
+    g_free(formatted);
 
     Util::clearExtensions(p);
     return p;
