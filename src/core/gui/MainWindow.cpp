@@ -21,6 +21,7 @@
 #include "gui/GladeGui.h"                               // for GladeGui
 #include "gui/PdfFloatingToolbox.h"                     // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                              // for SearchBar
+#include "gui/StatusBar.h"                              // for StatusBar
 #include "gui/inputdevices/InputEvents.h"               // for INPUT_DEVICE_TOUC...
 #include "gui/menus/menubar/Menubar.h"                  // for Menubar
 #include "gui/menus/menubar/ToolbarSelectionSubmenu.h"  // for ToolbarSelectionSubmenu
@@ -64,7 +65,8 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
         GladeGui(gladeSearchPath, "main.glade", "mainWindow"),
         control(control),
         toolbar(std::make_unique<ToolMenuHandler>(control, this)),
-        menubar(std::make_unique<Menubar>()) {
+        menubar(std::make_unique<Menubar>()),
+        statusbar(std::make_unique<StatusBar>(*this)) {
     gtk_window_set_application(GTK_WINDOW(getWindow()), parent);
 
     panedContainerWidget.reset(get("panelMainContents"), xoj::util::ref);
@@ -315,7 +317,7 @@ void MainWindow::initXournalWidget() {
 
     scrollHandling = std::make_unique<ScrollHandling>(GTK_SCROLLED_WINDOW(winXournal));
 
-    this->xournal = std::make_unique<XournalView>(winXournal, control, scrollHandling.get());
+    this->xournal = std::make_unique<XournalView>(GTK_SCROLLED_WINDOW(winXournal), control, scrollHandling.get());
 
     control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
     gtk_widget_show_all(winXournal);
@@ -715,7 +717,7 @@ void MainWindow::updatePageNumbers(size_t page, size_t pagecount, size_t pdfpage
 
 auto MainWindow::getMenubar() const -> Menubar* { return menubar.get(); }
 
-void MainWindow::show(GtkWindow* parent) { gtk_widget_show(this->window); }
+void MainWindow::show(GtkWindow* parent) { gtk_window_present(GTK_WINDOW(this->window)); }
 
 void MainWindow::setUndoDescription(const string& description) { menubar->setUndoDescription(description); }
 

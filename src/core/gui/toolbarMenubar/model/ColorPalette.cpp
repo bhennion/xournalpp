@@ -36,7 +36,8 @@ void Palette::load() {
     // attempt parsing line by line as either header, color, or fallback
     while (!gplFile.eof() && gplFile.peek() != EOF && getline(gplFile, line)) {
         lineNumber++;
-        parseCommentLine(line) || parseHeaderLine(line) || parseColorLine(line) || parseEmptyLine(line) ||
+        // Colors are tried before headers: a color name may contain a colon
+        parseCommentLine(line) || parseColorLine(line) || parseHeaderLine(line) || parseEmptyLine(line) ||
                 parseLineFallback(lineNumber);
     }
     if (namedColors.size() < 1) {
@@ -91,7 +92,7 @@ auto Palette::parseColorLine(const std::string& line) -> bool {
     return false;
 }
 
-auto Palette::parseCommentLine(const std::string& line) const -> bool { return line.front() == '#'; }
+auto Palette::parseCommentLine(const std::string& line) const -> bool { return !line.empty() && line.front() == '#'; }
 
 auto Palette::parseEmptyLine(const std::string& line) const -> bool { return line.empty(); }
 

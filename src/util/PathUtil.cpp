@@ -1,6 +1,7 @@
 #include "util/PathUtil.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>      // for system
 #include <fstream>      // for ifstream, char_traits, basic_ist...
 #include <iterator>     // for begin
@@ -28,6 +29,10 @@
 #include <Windows.h>
 #else
 #include <unistd.h>  // for readlink, ssize_t
+#ifdef __FreeBSD__
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#endif
 #ifdef __APPLE__
 #include <glib.h>
 #include <mach-o/dyld.h>
@@ -98,9 +103,21 @@ auto Util::getExePath() -> fs::path {
     // allocating the buffer.
 #define PATH_MAX 4096
 #endif
+#ifdef __FreeBSD__
+    // FreeBSD does not mount /proc by default, so use the native sysctl interface.
+    std::array<char, PATH_MAX + 1> result{};
+    std::array<int, 4> name{CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+    size_t length = result.size();
+    if (sysctl(name.data(), static_cast<u_int>(name.size()), result.data(), &length, nullptr, 0) != 0 || length <= 1) {
+        return {};
+    }
+    result.back() = '\0';
+    return fs::path{result.data()}.parent_path();
+#else
     std::array<char, PATH_MAX> result{};
     ssize_t count = readlink("/proc/self/exe", result.data(), PATH_MAX);
     return fs::path{std::string(result.data(), as_unsigned(std::max(ssize_t{0}, count)))}.parent_path();
+#endif
 }
 #endif
 #endif
@@ -395,6 +412,47 @@ auto Util::getConfigFile(const fs::path& relativeFileName) -> fs::path {
     fs::path p = getConfigSubfolder(relativeFileName.parent_path());
     p /= relativeFileName.filename();
     return p;
+}
+
+auto Util::getConfigFileWithFallback(const fs::path& relativeFileName) -> fs::path {
+    // Try user config home
+    fs::path userConfigPath = getConfigFile(relativeFileName);
+    std::error_code ec;
+    if (fs::exists(userConfigPath, ec)) {
+        g_message("Found user config file at: %s", userConfigPath.string().c_str());
+        return userConfigPath;
+    }
+    if (ec) {
+        g_warning("Error checking config path existence (%s): %s", userConfigPath.string().c_str(),
+                  ec.message().c_str());
+    }
+
+    // Look in system config directories
+    g_message("Looking for config file in system config directories");
+    const gchar* const* systemConfigDirs = g_get_system_config_dirs();
+    if (systemConfigDirs != nullptr) {
+        for (int i = 0; systemConfigDirs[i] != nullptr; i++) {
+            auto p = GFilename(systemConfigDirs[i]).toPath();
+            if (!p) {
+                g_warning("Could not convert system config dir to path: %s", systemConfigDirs[i]);
+                continue;
+            }
+            fs::path systemConfigPath = *p;
+            systemConfigPath /= CONFIG_FOLDER_NAME;
+            systemConfigPath /= relativeFileName;
+
+            if (fs::exists(systemConfigPath, ec)) {
+                g_message("Found system config file at: %s", systemConfigPath.string().c_str());
+                return systemConfigPath;
+            }
+            if (ec) {
+                g_warning("Error checking system config path existence (%s): %s", systemConfigPath.string().c_str(),
+                          ec.message().c_str());
+            }
+        }
+    }
+
+    return userConfigPath;
 }
 
 auto Util::getCacheFile(const fs::path& relativeFileName) -> fs::path {
